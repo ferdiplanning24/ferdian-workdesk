@@ -7,7 +7,7 @@
   const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   let state={clientId:'',calendarId:'',records:{}};
   try {const saved=JSON.parse(localStorage.getItem(KEY)||'null');if(saved&&typeof saved==='object')state={...state,...saved,records:saved.records||{}};}catch(e){}
-  let token='',expires=0,ready=false,busy=false,connecting=false,message='',period='week',anchor='';
+  let token='',expires=0,ready=false,busy=false,connecting=false,rerun=false,message='',period='week',anchor='';
   const record=id=>Object.prototype.hasOwnProperty.call(state.records,id)?state.records[id]:null;
   const persist=()=>localStorage.setItem(KEY,JSON.stringify(state));
   const validDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
@@ -43,7 +43,7 @@
   }
   function refresh(){
     document.querySelectorAll('[data-fw-cal]').forEach(el=>{el.textContent=status(el.dataset.fwCal,el.dataset.enabled==='true');});
-    const el=document.getElementById('fwCalendarStatus');if(el)el.textContent=message||(active()?'Terhubung':state.clientId?'Perlu hubungkan akun Google':'Belum dikonfigurasi')+' · '+pendingCount()+' tugas tertunda';
+    const el=document.getElementById('fwCalendarStatus');if(el)el.textContent=(ready&&!active()?'Sesi Google kedaluwarsa; hubungkan ulang.':message||(active()?'Terhubung':state.clientId?'Perlu hubungkan akun Google':'Belum dikonfigurasi'))+' · '+pendingCount()+' tugas tertunda';
     const id=document.getElementById('fwCalendarId');if(id)id.textContent=state.calendarId||'Dibuat saat pertama kali terhubung';
     const inp=document.getElementById('fwClientId');if(inp&&state.calendarId)inp.readOnly=true;
     const existing=document.getElementById('fwExistingCalendar');if(existing&&state.calendarId){existing.value=state.calendarId;existing.readOnly=true;}
@@ -98,7 +98,7 @@
     const id=String(t.id),prev=record(id),desired=removed?{}:makeEvents(t);
     if(!prev&&!Object.keys(desired).length)return;
     if(prev&&JSON.stringify(prev.desired)===JSON.stringify(desired)&&!removed){refresh();if(prev.pending)flush();return;}
-    state.records[id]={slots:prev?.slots||{},desired,pending:true,version:(prev?.version||0)+1,error:''};persist();refresh();flush();
+    state.records[id]={slots:prev?.slots||{},desired,pending:true,version:(prev?.version||0)+1,error:''};persist();if(!active())message='Perubahan disimpan lokal; hubungkan akun Google untuk mengirim.';refresh();flush();
   }
   async function upsert(base,r,kind,payload){
     let slot=r.slots[kind];
@@ -115,7 +115,7 @@
     }
   }
   async function flush(){
-    if(busy||!active()||!state.calendarId){refresh();return;}
+    if(busy){rerun=true;return;}if(!active()||!state.calendarId){refresh();return;}
     busy=true;message='Menyinkronkan jadwal…';refresh();
     try{
       // Verify the selected calendar before processing deletions.
@@ -140,7 +140,7 @@
       }
       message=pendingCount()?'Ada jadwal tertunda. Tekan Sinkronkan sekarang untuk mencoba lagi.':'Semua perubahan telah disinkronkan.';
     }catch(e){message='Sinkronisasi tertunda: '+e.message;}
-    finally{busy=false;refresh();}
+    finally{busy=false;refresh();if(rerun){rerun=false;if(active())flush();}}
   }
   function retry(){if(!active()){message='Hubungkan ulang akun Google untuk mengirim perubahan.';refresh();return;}flush();}
   function view(tasks){
